@@ -1,0 +1,80 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme {
+  --font-sans: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-space-mono), ui-monospace, SFMono-Regular, monospace;
+  --color-wine-950: #2B010B;
+  --color-wine-900: #540012;
+  --color-crimson-800: #8F001A;
+  --color-crimson-600: #D4193C;
+  --color-coral-400: #FF6B7A;
+  --color-rose-50: #FFE7EA;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #2B010B;
+  color: #FFE7EA;
+}
+
+body {
+  background-color: #2B010B;
+  color: #FFE7EA;
+  font-family: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+::selection {
+  background-color: #D4193C;
+  color: #FFE7EA;
+}
+
+@keyframes owiin-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-owiin-marquee {
+  display: flex;
+  width: max-content;
+  animation: owiin-marquee 28s linear infinite;
+}
+
+.marquee-pause:hover .animate-owiin-marquee {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-owiin-marquee {
+    animation: none;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.owiin-protected-media {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+@media print {
+  .owiin-no-print {
+    display: none !important;
+  }
+  .owiin-print-notice {
+    display: block !important;
+  }
+}

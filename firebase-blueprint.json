@@ -1,0 +1,468 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Administrador de la plataforma owiin.raw.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["owner", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Cliente contratante con acceso privado a sus eventos y galerías.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "email", "phone", "notes", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "EventStatus": {
+      "title": "EventStatus",
+      "description": "Catálogo de estados posibles de un evento fotográfico.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "enum": ["draft", "published", "selecting", "selection_closed", "editing", "delivered", "finished", "archived"] },
+        "labelEs": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "labelEn": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["code", "labelEs", "labelEn", "sortOrder"]
+    },
+    "Photographer": {
+      "title": "Photographer",
+      "description": "Fotógrafo autorizado creado por el administrador de owiin.raw.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "specialty": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "email", "phone", "specialty", "isActive", "linkedUid", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PhotographerInvite": {
+      "title": "PhotographerInvite",
+      "description": "Índice SHA-256 por correo para vincular un fotógrafo sin enumerar la colección.",
+      "type": "object",
+      "properties": {
+        "photographerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["photographerId", "email", "isActive", "updatedAt"]
+    },
+    "PhotographerSession": {
+      "title": "PhotographerSession",
+      "description": "Sesión verificada del fotógrafo indexada por su UID de Firebase Auth.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photographerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "photographerId", "email", "fullName", "isActive", "updatedAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Evento o sesión fotográfica asignada a un cliente.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photographerId": { "type": "string", "maxLength": 128 },
+        "photographerEmail": { "type": "string", "maxLength": 200 },
+        "statusCode": { "type": "string", "enum": ["draft", "published", "selecting", "selection_closed", "editing", "delivered", "finished", "archived"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "eventType": { "type": "string", "enum": ["bodas", "retratos", "eventos"] },
+        "eventDate": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "maxSelections": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "clientEmail", "adminUid", "statusCode", "title", "slug", "eventType", "eventDate", "location", "maxSelections", "createdAt", "updatedAt"]
+    },
+    "Gallery": {
+      "title": "Gallery",
+      "description": "Galería privada asociada a un evento (pre-selección o entrega final).",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photographerId": { "type": "string", "maxLength": 128 },
+        "photographerEmail": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "galleryType": { "type": "string", "enum": ["proofing", "final"] },
+        "accessCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "accessToken": { "type": "string", "maxLength": 64 },
+        "accessCodeHash": { "type": "string", "maxLength": 128 },
+        "allowSelection": { "type": "boolean" },
+        "allowDownload": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "photoCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "clientEmail", "adminUid", "title", "slug", "galleryType", "accessCode", "allowSelection", "allowDownload", "isPublished", "photoCount", "createdAt", "updatedAt"]
+    },
+    "Photo": {
+      "title": "Photo",
+      "description": "Metadatos y claves de almacenamiento externo de una fotografía (original, web y miniatura).",
+      "type": "object",
+      "properties": {
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photographerEmail": { "type": "string", "maxLength": 200 },
+        "originalFilename": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "storageProvider": { "type": "string", "enum": ["firebase-storage", "local-asset", "external-url"] },
+        "storageKeyOriginal": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "storageKeyWeb": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "storageKeyThumb": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "urlOriginal": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "urlWeb": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "urlThumb": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fileSizeBytes": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "exifLabel": { "type": "string", "maxLength": 120 },
+        "sortOrder": { "type": "number" },
+        "processingStatus": { "type": "string", "enum": ["pending", "ready", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["galleryId", "eventId", "clientEmail", "adminUid", "originalFilename", "storageProvider", "storageKeyOriginal", "storageKeyWeb", "storageKeyThumb", "urlOriginal", "urlWeb", "urlThumb", "mimeType", "fileSizeBytes", "width", "height", "exifLabel", "sortOrder", "processingStatus", "createdAt"]
+    },
+    "Selection": {
+      "title": "Selection",
+      "description": "Selección de fotografía realizada por un cliente dentro de una galería.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "isFavorite": { "type": "boolean" },
+        "clientNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "submitted", "approved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "galleryId", "photoId", "clientUid", "clientEmail", "isFavorite", "clientNote", "status", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comentario del cliente sobre una fotografía o galería.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photoId": { "type": "string", "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "isResolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "galleryId", "photoId", "authorUid", "clientEmail", "authorName", "body", "isResolved", "createdAt", "updatedAt"]
+    },
+    "CommentReply": {
+      "title": "CommentReply",
+      "description": "Respuesta del fotógrafo o cliente a un comentario existente.",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorRole": { "type": "string", "enum": ["admin", "photographer", "client"] },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentId", "eventId", "galleryId", "clientEmail", "authorUid", "authorRole", "authorName", "body", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notificación interna y registro de correo transaccional.",
+      "type": "object",
+      "properties": {
+        "recipientRole": { "type": "string", "enum": ["admin", "photographer", "client"] },
+        "recipientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["gallery_shared", "selection_submitted", "new_comment", "comment_reply", "delivery_ready"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "isRead": { "type": "boolean" },
+        "emailStatus": { "type": "string", "enum": ["queued", "sent", "skipped"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientRole", "recipientEmail", "eventId", "galleryId", "type", "title", "message", "isRead", "emailStatus", "createdAt"]
+    },
+    "FinalDelivery": {
+      "title": "FinalDelivery",
+      "description": "Entrega final de fotografías editadas para un evento.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photographerEmail": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "deliveryNotes": { "type": "string", "maxLength": 1000 },
+        "archiveStorageKey": { "type": "string", "maxLength": 500 },
+        "archiveUrl": { "type": "string", "maxLength": 1200 },
+        "totalPhotos": { "type": "number" },
+        "downloadCount": { "type": "number" },
+        "deliveredAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "galleryId", "clientEmail", "adminUid", "title", "deliveryNotes", "archiveStorageKey", "archiveUrl", "totalPhotos", "downloadCount", "deliveredAt", "updatedAt"]
+    },
+    "PortfolioItem": {
+      "title": "PortfolioItem",
+      "description": "Fotografía pública destacada del portafolio owiin.raw.",
+      "type": "object",
+      "properties": {
+        "titleEs": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["bodas", "retratos", "eventos"] },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "year": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "cameraSpec": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "aspectRatio": { "type": "string", "enum": ["16:9", "4:3", "3:4"] },
+        "featured": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleEs", "titleEn", "category", "location", "year", "cameraSpec", "imageUrl", "aspectRatio", "featured", "sortOrder", "adminUid", "createdAt"]
+    },
+    "GuestPinIndex": {
+      "title": "GuestPinIndex",
+      "description": "Índice de acceso sin sesión mediante hash SHA-256(slug + PIN) hacia el token privado de galería.",
+      "type": "object",
+      "properties": {
+        "accessToken": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accessToken", "galleryId", "slug", "isPublished", "updatedAt"]
+    },
+    "GuestGallery": {
+      "title": "GuestGallery",
+      "description": "Espejo sin PII de galería privada accesible mediante token secreto sin iniciar sesión.",
+      "type": "object",
+      "properties": {
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "galleryType": { "type": "string", "enum": ["proofing", "final"] },
+        "allowSelection": { "type": "boolean" },
+        "allowDownload": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "maxSelections": { "type": "number" },
+        "photoCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["galleryId", "eventId", "slug", "title", "galleryType", "allowSelection", "allowDownload", "isPublished", "maxSelections", "photoCount", "createdAt", "updatedAt"]
+    },
+    "GuestPhoto": {
+      "title": "GuestPhoto",
+      "description": "Fotografía espejo sin PII para visualización protegida sin inicio de sesión.",
+      "type": "object",
+      "properties": {
+        "accessToken": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originalFilename": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "urlOriginal": { "type": "string", "maxLength": 1200 },
+        "urlWeb": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "urlThumb": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "exifLabel": { "type": "string", "maxLength": 120 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accessToken", "galleryId", "eventId", "originalFilename", "urlOriginal", "urlWeb", "urlThumb", "width", "height", "exifLabel", "sortOrder", "createdAt"]
+    },
+    "GuestSelection": {
+      "title": "GuestSelection",
+      "description": "Selección de fotografía realizada por cliente invitado sin inicio de sesión.",
+      "type": "object",
+      "properties": {
+        "accessToken": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originalFilename": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "isFavorite": { "type": "boolean" },
+        "clientNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "submitted", "approved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accessToken", "galleryId", "eventId", "photoId", "originalFilename", "guestName", "isFavorite", "clientNote", "status", "createdAt", "updatedAt"]
+    },
+    "GuestComment": {
+      "title": "GuestComment",
+      "description": "Comentario o nota realizada por cliente invitado o estudio dentro de una galería sin inicio de sesión.",
+      "type": "object",
+      "properties": {
+        "accessToken": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photoId": { "type": "string", "maxLength": 128 },
+        "authorRole": { "type": "string", "enum": ["guest", "admin", "photographer"] },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "isResolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accessToken", "galleryId", "eventId", "photoId", "authorRole", "authorName", "body", "isResolved", "createdAt", "updatedAt"]
+    },
+    "PhotoBlob": {
+      "title": "PhotoBlob",
+      "description": "Variantes WebP persistentes con marca de agua para resistir reinicios de contenedor entre entornos.",
+      "type": "object",
+      "properties": {
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "galleryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photographerEmail": { "type": "string", "maxLength": 200 },
+        "webBase64": { "type": "string", "minLength": 1, "maxLength": 700000 },
+        "thumbBase64": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "mimeType": { "type": "string", "enum": ["image/webp"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["photoId", "galleryId", "eventId", "adminUid", "webBase64", "thumbBase64", "mimeType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Administradores autorizados de la plataforma."
+    },
+    "/photographers/{photographerId}": {
+      "schema": { "$ref": "#/entities/Photographer" },
+      "description": "Fotógrafos creados y administrados por el administrador."
+    },
+    "/photographerInvites/{emailHash}": {
+      "schema": { "$ref": "#/entities/PhotographerInvite" },
+      "description": "Búsqueda directa SHA-256 del correo de invitación para fotógrafos."
+    },
+    "/photographerSessions/{uid}": {
+      "schema": { "$ref": "#/entities/PhotographerSession" },
+      "description": "Sesión activa verificada por UID para control de acceso de fotógrafos."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Clientes privados con aislamiento de PII."
+    },
+    "/eventStatuses/{statusId}": {
+      "schema": { "$ref": "#/entities/EventStatus" },
+      "description": "Catálogo de estados del flujo fotográfico."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Eventos y sesiones fotográficas."
+    },
+    "/galleries/{galleryId}": {
+      "schema": { "$ref": "#/entities/Gallery" },
+      "description": "Galerías privadas por evento."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/Photo" },
+      "description": "Metadatos de fotografías y rutas en almacenamiento externo."
+    },
+    "/photoBlobs/{photoId}": {
+      "schema": { "$ref": "#/entities/PhotoBlob" },
+      "description": "Variantes WebP persistentes para respaldo ante reinicios de servidor."
+    },
+    "/selections/{selectionId}": {
+      "schema": { "$ref": "#/entities/Selection" },
+      "description": "Selecciones de fotografías realizadas por clientes."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comentarios sobre fotografías o galerías."
+    },
+    "/commentReplies/{replyId}": {
+      "schema": { "$ref": "#/entities/CommentReply" },
+      "description": "Respuestas a comentarios."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Notificaciones y estado de correos transaccionales."
+    },
+    "/finalDeliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/FinalDelivery" },
+      "description": "Entregas finales editadas y conteo de descargas."
+    },
+    "/portfolioItems/{itemId}": {
+      "schema": { "$ref": "#/entities/PortfolioItem" },
+      "description": "Obras públicas mostradas en el portafolio principal."
+    },
+    "/guestPinIndex/{pinLookupId}": {
+      "schema": { "$ref": "#/entities/GuestPinIndex" },
+      "description": "Búsqueda directa por hash(slug + PIN) sin enumeración de galerías."
+    },
+    "/guestGalleries/{accessToken}": {
+      "schema": { "$ref": "#/entities/GuestGallery" },
+      "description": "Espejo sin PII de galería para clientes sin inicio de sesión."
+    },
+    "/guestGalleries/{accessToken}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/GuestPhoto" },
+      "description": "Fotografías espejadas para visualización sin inicio de sesión."
+    },
+    "/guestGalleries/{accessToken}/selections/{photoId}": {
+      "schema": { "$ref": "#/entities/GuestSelection" },
+      "description": "Selecciones realizadas sin inicio de sesión dentro de la galería."
+    },
+    "/guestGalleries/{accessToken}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/GuestComment" },
+      "description": "Comentarios realizados sin inicio de sesión dentro de la galería."
+    }
+  }
+}

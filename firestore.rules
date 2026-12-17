@@ -1,0 +1,703 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'fabiaski13@gmail.com';
+    }
+
+    function isStudioStaff() {
+      return isAdmin() || isActivePhotographer();
+    }
+
+    function isClientEmail(email) {
+      return isVerified() && email is string && email.size() <= 200 && request.auth.token.email == email;
+    }
+
+    function isValidEmailStr(val) {
+      return val is string && val.size() >= 3 && val.size() <= 200 && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidSlug(val) {
+      return val is string && val.size() >= 1 && val.size() <= 120 && val.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidTokenId(val) {
+      return val is string && val.size() >= 16 && val.size() <= 64 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHex64(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidOptionalId(val) {
+      return val is string && (val == '' || isValidId(val));
+    }
+
+    function isValidOptionalEmailStr(val) {
+      return val is string && (val == '' || isValidEmailStr(val));
+    }
+
+    function photographerSessionDoc() {
+      return get(/databases/$(database)/documents/photographerSessions/$(request.auth.uid));
+    }
+
+    function isActivePhotographer() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/photographerSessions/$(request.auth.uid)) &&
+        photographerSessionDoc().data.isActive == true &&
+        photographerSessionDoc().data.email == request.auth.token.email &&
+        isValidId(photographerSessionDoc().data.photographerId) &&
+        exists(/databases/$(database)/documents/photographers/$(photographerSessionDoc().data.photographerId)) &&
+        get(/databases/$(database)/documents/photographers/$(photographerSessionDoc().data.photographerId)).data.isActive == true &&
+        get(/databases/$(database)/documents/photographers/$(photographerSessionDoc().data.photographerId)).data.email == request.auth.token.email;
+    }
+
+    function isAssignedPhotographerEmail(email) {
+      return isActivePhotographer() && email is string && email.size() >= 3 && email == request.auth.token.email;
+    }
+
+    function isAssignedGalleryPhotographer(galleryId) {
+      return isActivePhotographer() &&
+        isValidId(galleryId) &&
+        exists(/databases/$(database)/documents/galleries/$(galleryId)) &&
+        get(/databases/$(database)/documents/galleries/$(galleryId)).data.photographerEmail == request.auth.token.email;
+    }
+
+    function guestGalleryDoc(accessToken) {
+      return get(/databases/$(database)/documents/guestGalleries/$(accessToken));
+    }
+
+    function isGuestGalleryPublished(accessToken) {
+      return isValidTokenId(accessToken) &&
+        exists(/databases/$(database)/documents/guestGalleries/$(accessToken)) &&
+        guestGalleryDoc(accessToken).data.isPublished == true;
+    }
+
+    function isAssignedGuestGalleryPhotographer(accessToken) {
+      return isActivePhotographer() &&
+        isValidTokenId(accessToken) &&
+        exists(/databases/$(database)/documents/guestGalleries/$(accessToken)) &&
+        isAssignedGalleryPhotographer(guestGalleryDoc(accessToken).data.galleryId);
+    }
+
+    // 3. Entity Validation Blueprints (called on BOTH create & update)
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'email', 'role', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidEmailStr(data.email) &&
+        data.email.lower() == 'fabiaski13@gmail.com' &&
+        data.role == 'owner' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll(['fullName', 'email', 'phone', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['fullName', 'email', 'phone', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        isValidEmailStr(data.email) &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEventStatus(data) {
+      return data.keys().hasAll(['code', 'labelEs', 'labelEn', 'sortOrder']) &&
+        data.keys().hasOnly(['code', 'labelEs', 'labelEn', 'sortOrder']) &&
+        data.code in ['draft', 'published', 'selecting', 'selection_closed', 'editing', 'delivered', 'finished', 'archived'] &&
+        data.labelEs is string && data.labelEs.size() >= 1 && data.labelEs.size() <= 60 &&
+        data.labelEn is string && data.labelEn.size() >= 1 && data.labelEn.size() <= 60 &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100;
+    }
+
+    function isValidPhotographer(data) {
+      return data.keys().hasAll(['fullName', 'email', 'phone', 'specialty', 'isActive', 'linkedUid', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['fullName', 'email', 'phone', 'specialty', 'isActive', 'linkedUid', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        isValidEmailStr(data.email) &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.specialty is string && data.specialty.size() <= 120 &&
+        data.isActive is bool &&
+        isValidOptionalId(data.linkedUid) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPhotographerInvite(data) {
+      return data.keys().hasAll(['photographerId', 'email', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['photographerId', 'email', 'isActive', 'updatedAt']) &&
+        isValidId(data.photographerId) &&
+        isValidEmailStr(data.email) &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPhotographerSession(data) {
+      return data.keys().hasAll(['uid', 'photographerId', 'email', 'fullName', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'photographerId', 'email', 'fullName', 'isActive', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.photographerId) &&
+        isValidEmailStr(data.email) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['clientId', 'clientEmail', 'adminUid', 'statusCode', 'title', 'slug', 'eventType', 'eventDate', 'location', 'maxSelections', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clientId', 'clientEmail', 'adminUid', 'photographerId', 'photographerEmail', 'statusCode', 'title', 'slug', 'eventType', 'eventDate', 'location', 'maxSelections', 'createdAt', 'updatedAt']) &&
+        isValidId(data.clientId) &&
+        isValidEmailStr(data.clientEmail) &&
+        isValidId(data.adminUid) &&
+        (!('photographerId' in data) || isValidOptionalId(data.photographerId)) &&
+        (!('photographerEmail' in data) || isValidOptionalEmailStr(data.photographerEmail)) &&
+        data.statusCode in ['draft', 'published', 'selecting', 'selection_closed', 'editing', 'delivered', 'finished', 'archived'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        isValidSlug(data.slug) &&
+        data.eventType in ['bodas', 'retratos', 'eventos'] &&
+        data.eventDate is string && data.eventDate.size() <= 40 &&
+        data.location is string && data.location.size() <= 160 &&
+        data.maxSelections is number && data.maxSelections >= 0 && data.maxSelections <= 5000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGallery(data) {
+      return data.keys().hasAll(['eventId', 'clientEmail', 'adminUid', 'title', 'slug', 'galleryType', 'accessCode', 'allowSelection', 'allowDownload', 'isPublished', 'photoCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['eventId', 'clientEmail', 'adminUid', 'photographerId', 'photographerEmail', 'title', 'slug', 'galleryType', 'accessCode', 'accessToken', 'accessCodeHash', 'allowSelection', 'allowDownload', 'isPublished', 'photoCount', 'createdAt', 'updatedAt']) &&
+        isValidId(data.eventId) &&
+        isValidEmailStr(data.clientEmail) &&
+        isValidId(data.adminUid) &&
+        (!('photographerId' in data) || isValidOptionalId(data.photographerId)) &&
+        (!('photographerEmail' in data) || isValidOptionalEmailStr(data.photographerEmail)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        isValidSlug(data.slug) &&
+        data.galleryType in ['proofing', 'final'] &&
+        data.accessCode is string && data.accessCode.size() >= 4 && data.accessCode.size() <= 32 &&
+        (!('accessToken' in data) || (data.accessToken is string && data.accessToken.size() <= 64)) &&
+        (!('accessCodeHash' in data) || (data.accessCodeHash is string && data.accessCodeHash.size() <= 128)) &&
+        data.allowSelection is bool &&
+        data.allowDownload is bool &&
+        data.isPublished is bool &&
+        data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 10000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPhoto(data) {
+      return data.keys().hasAll(['galleryId', 'eventId', 'clientEmail', 'adminUid', 'originalFilename', 'storageProvider', 'storageKeyOriginal', 'storageKeyWeb', 'storageKeyThumb', 'urlOriginal', 'urlWeb', 'urlThumb', 'mimeType', 'fileSizeBytes', 'width', 'height', 'exifLabel', 'sortOrder', 'processingStatus', 'createdAt']) &&
+        data.keys().hasOnly(['galleryId', 'eventId', 'clientEmail', 'adminUid', 'photographerEmail', 'originalFilename', 'storageProvider', 'storageKeyOriginal', 'storageKeyWeb', 'storageKeyThumb', 'urlOriginal', 'urlWeb', 'urlThumb', 'mimeType', 'fileSizeBytes', 'width', 'height', 'exifLabel', 'sortOrder', 'processingStatus', 'createdAt']) &&
+        isValidId(data.galleryId) &&
+        isValidId(data.eventId) &&
+        isValidEmailStr(data.clientEmail) &&
+        isValidId(data.adminUid) &&
+        (!('photographerEmail' in data) || isValidOptionalEmailStr(data.photographerEmail)) &&
+        data.originalFilename is string && data.originalFilename.size() >= 1 && data.originalFilename.size() <= 255 &&
+        data.storageProvider in ['firebase-storage', 'local-asset', 'external-url'] &&
+        data.storageKeyOriginal is string && data.storageKeyOriginal.size() >= 1 && data.storageKeyOriginal.size() <= 500 &&
+        data.storageKeyWeb is string && data.storageKeyWeb.size() >= 1 && data.storageKeyWeb.size() <= 500 &&
+        data.storageKeyThumb is string && data.storageKeyThumb.size() >= 1 && data.storageKeyThumb.size() <= 500 &&
+        data.urlOriginal is string && data.urlOriginal.size() >= 1 && data.urlOriginal.size() <= 1200 &&
+        data.urlWeb is string && data.urlWeb.size() >= 1 && data.urlWeb.size() <= 1200 &&
+        data.urlThumb is string && data.urlThumb.size() >= 1 && data.urlThumb.size() <= 1200 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80 &&
+        data.fileSizeBytes is number && data.fileSizeBytes >= 0 &&
+        data.width is number && data.width >= 0 &&
+        data.height is number && data.height >= 0 &&
+        data.exifLabel is string && data.exifLabel.size() <= 120 &&
+        data.sortOrder is number && data.sortOrder >= 0 &&
+        data.processingStatus in ['pending', 'ready', 'failed'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPhotoBlob(data) {
+      return data.keys().hasAll(['photoId', 'galleryId', 'eventId', 'adminUid', 'webBase64', 'thumbBase64', 'mimeType', 'createdAt']) &&
+        data.keys().hasOnly(['photoId', 'galleryId', 'eventId', 'adminUid', 'photographerEmail', 'webBase64', 'thumbBase64', 'mimeType', 'createdAt']) &&
+        isValidId(data.photoId) &&
+        isValidId(data.galleryId) &&
+        isValidId(data.eventId) &&
+        isValidId(data.adminUid) &&
+        (!('photographerEmail' in data) || isValidOptionalEmailStr(data.photographerEmail)) &&
+        data.webBase64 is string && data.webBase64.size() >= 1 && data.webBase64.size() <= 700000 &&
+        data.thumbBase64 is string && data.thumbBase64.size() >= 1 && data.thumbBase64.size() <= 250000 &&
+        data.mimeType == 'image/webp' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSelection(data) {
+      return data.keys().hasAll(['eventId', 'galleryId', 'photoId', 'clientUid', 'clientEmail', 'isFavorite', 'clientNote', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['eventId', 'galleryId', 'photoId', 'clientUid', 'clientEmail', 'isFavorite', 'clientNote', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.eventId) &&
+        isValidId(data.galleryId) &&
+        isValidId(data.photoId) &&
+        isValidId(data.clientUid) &&
+        isValidEmailStr(data.clientEmail) &&
+        data.isFavorite is bool &&
+        data.clientNote is string && data.clientNote.size() <= 500 &&
+        data.status in ['draft', 'submitted', 'approved'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['eventId', 'galleryId', 'photoId', 'authorUid', 'clientEmail', 'authorName', 'body', 'isResolved', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['eventId', 'galleryId', 'photoId', 'authorUid', 'clientEmail', 'authorName', 'body', 'isResolved', 'createdAt', 'updatedAt']) &&
+        isValidId(data.eventId) &&
+        isValidId(data.galleryId) &&
+        data.photoId is string && data.photoId.size() <= 128 &&
+        isValidId(data.authorUid) &&
+        isValidEmailStr(data.clientEmail) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.isResolved is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommentReply(data) {
+      return data.keys().hasAll(['commentId', 'eventId', 'galleryId', 'clientEmail', 'authorUid', 'authorRole', 'authorName', 'body', 'createdAt']) &&
+        data.keys().hasOnly(['commentId', 'eventId', 'galleryId', 'clientEmail', 'authorUid', 'authorRole', 'authorName', 'body', 'createdAt']) &&
+        isValidId(data.commentId) &&
+        isValidId(data.eventId) &&
+        isValidId(data.galleryId) &&
+        isValidEmailStr(data.clientEmail) &&
+        isValidId(data.authorUid) &&
+        data.authorRole in ['admin', 'photographer', 'client'] &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientRole', 'recipientEmail', 'eventId', 'galleryId', 'type', 'title', 'message', 'isRead', 'emailStatus', 'createdAt']) &&
+        data.keys().hasOnly(['recipientRole', 'recipientEmail', 'eventId', 'galleryId', 'type', 'title', 'message', 'isRead', 'emailStatus', 'createdAt']) &&
+        data.recipientRole in ['admin', 'photographer', 'client'] &&
+        isValidEmailStr(data.recipientEmail) &&
+        isValidId(data.eventId) &&
+        data.galleryId is string && data.galleryId.size() <= 128 &&
+        data.type in ['gallery_shared', 'selection_submitted', 'new_comment', 'comment_reply', 'delivery_ready'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
+        data.isRead is bool &&
+        data.emailStatus in ['queued', 'sent', 'skipped'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFinalDelivery(data) {
+      return data.keys().hasAll(['eventId', 'galleryId', 'clientEmail', 'adminUid', 'title', 'deliveryNotes', 'archiveStorageKey', 'archiveUrl', 'totalPhotos', 'downloadCount', 'deliveredAt', 'updatedAt']) &&
+        data.keys().hasOnly(['eventId', 'galleryId', 'clientEmail', 'adminUid', 'photographerEmail', 'title', 'deliveryNotes', 'archiveStorageKey', 'archiveUrl', 'totalPhotos', 'downloadCount', 'deliveredAt', 'updatedAt']) &&
+        isValidId(data.eventId) &&
+        isValidId(data.galleryId) &&
+        isValidEmailStr(data.clientEmail) &&
+        isValidId(data.adminUid) &&
+        (!('photographerEmail' in data) || isValidOptionalEmailStr(data.photographerEmail)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.deliveryNotes is string && data.deliveryNotes.size() <= 1000 &&
+        data.archiveStorageKey is string && data.archiveStorageKey.size() <= 500 &&
+        data.archiveUrl is string && data.archiveUrl.size() <= 1200 &&
+        data.totalPhotos is number && data.totalPhotos >= 0 && data.totalPhotos <= 10000 &&
+        data.downloadCount is number && data.downloadCount >= 0 && data.downloadCount <= 100000 &&
+        data.deliveredAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortfolioItem(data) {
+      return data.keys().hasAll(['titleEs', 'titleEn', 'category', 'location', 'year', 'cameraSpec', 'imageUrl', 'aspectRatio', 'featured', 'sortOrder', 'adminUid', 'createdAt']) &&
+        data.keys().hasOnly(['titleEs', 'titleEn', 'category', 'location', 'year', 'cameraSpec', 'imageUrl', 'aspectRatio', 'featured', 'sortOrder', 'adminUid', 'createdAt']) &&
+        data.titleEs is string && data.titleEs.size() >= 1 && data.titleEs.size() <= 140 &&
+        data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 140 &&
+        data.category in ['bodas', 'retratos', 'eventos'] &&
+        data.location is string && data.location.size() >= 1 && data.location.size() <= 120 &&
+        data.year is string && data.year.size() >= 4 && data.year.size() <= 10 &&
+        data.cameraSpec is string && data.cameraSpec.size() >= 1 && data.cameraSpec.size() <= 120 &&
+        data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 1200 &&
+        data.aspectRatio in ['16:9', '4:3', '3:4'] &&
+        data.featured is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 &&
+        isValidId(data.adminUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGuestPinIndex(data) {
+      return data.keys().hasAll(['accessToken', 'galleryId', 'slug', 'isPublished', 'updatedAt']) &&
+        data.keys().hasOnly(['accessToken', 'galleryId', 'slug', 'isPublished', 'updatedAt']) &&
+        isValidTokenId(data.accessToken) &&
+        isValidId(data.galleryId) &&
+        isValidSlug(data.slug) &&
+        data.isPublished is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuestGallery(data) {
+      return data.keys().hasAll(['galleryId', 'eventId', 'slug', 'title', 'galleryType', 'allowSelection', 'allowDownload', 'isPublished', 'maxSelections', 'photoCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['galleryId', 'eventId', 'slug', 'title', 'galleryType', 'allowSelection', 'allowDownload', 'isPublished', 'maxSelections', 'photoCount', 'createdAt', 'updatedAt']) &&
+        isValidId(data.galleryId) &&
+        isValidId(data.eventId) &&
+        isValidSlug(data.slug) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.galleryType in ['proofing', 'final'] &&
+        data.allowSelection is bool &&
+        data.allowDownload is bool &&
+        data.isPublished is bool &&
+        data.maxSelections is number && data.maxSelections >= 0 && data.maxSelections <= 5000 &&
+        data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 10000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuestPhoto(data) {
+      return data.keys().hasAll(['accessToken', 'galleryId', 'eventId', 'originalFilename', 'urlOriginal', 'urlWeb', 'urlThumb', 'width', 'height', 'exifLabel', 'sortOrder', 'createdAt']) &&
+        data.keys().hasOnly(['accessToken', 'galleryId', 'eventId', 'originalFilename', 'urlOriginal', 'urlWeb', 'urlThumb', 'width', 'height', 'exifLabel', 'sortOrder', 'createdAt']) &&
+        isValidTokenId(data.accessToken) &&
+        isValidId(data.galleryId) &&
+        isValidId(data.eventId) &&
+        data.originalFilename is string && data.originalFilename.size() >= 1 && data.originalFilename.size() <= 255 &&
+        data.urlOriginal is string && data.urlOriginal.size() <= 1200 &&
+        data.urlWeb is string && data.urlWeb.size() >= 1 && data.urlWeb.size() <= 1200 &&
+        data.urlThumb is string && data.urlThumb.size() >= 1 && data.urlThumb.size() <= 1200 &&
+        data.width is number && data.width >= 0 &&
+        data.height is number && data.height >= 0 &&
+        data.exifLabel is string && data.exifLabel.size() <= 120 &&
+        data.sortOrder is number && data.sortOrder >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGuestSelection(data) {
+      return data.keys().hasAll(['accessToken', 'galleryId', 'eventId', 'photoId', 'originalFilename', 'guestName', 'isFavorite', 'clientNote', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['accessToken', 'galleryId', 'eventId', 'photoId', 'originalFilename', 'guestName', 'isFavorite', 'clientNote', 'status', 'createdAt', 'updatedAt']) &&
+        isValidTokenId(data.accessToken) &&
+        isValidId(data.galleryId) &&
+        isValidId(data.eventId) &&
+        isValidId(data.photoId) &&
+        data.originalFilename is string && data.originalFilename.size() >= 1 && data.originalFilename.size() <= 255 &&
+        data.guestName is string && data.guestName.size() <= 120 &&
+        data.isFavorite is bool &&
+        data.clientNote is string && data.clientNote.size() <= 500 &&
+        data.status in ['draft', 'submitted', 'approved'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuestComment(data) {
+      return data.keys().hasAll(['accessToken', 'galleryId', 'eventId', 'photoId', 'authorRole', 'authorName', 'body', 'isResolved', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['accessToken', 'galleryId', 'eventId', 'photoId', 'authorRole', 'authorName', 'body', 'isResolved', 'createdAt', 'updatedAt']) &&
+        isValidTokenId(data.accessToken) &&
+        isValidId(data.galleryId) &&
+        isValidId(data.eventId) &&
+        data.photoId is string && data.photoId.size() <= 128 &&
+        data.authorRole in ['guest', 'admin', 'photographer'] &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.isResolved is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /test/{testId} {
+      allow get: if testId == 'connection';
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) && isAdmin() && adminId == request.auth.uid && isValidAdmin(incoming()) && incoming().uid == adminId && incoming().createdAt == request.time;
+      allow update: if isValidId(adminId) && isAdmin() && adminId == request.auth.uid && isValidAdmin(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    match /photographers/{photographerId} {
+      allow get: if isValidId(photographerId) && (isAdmin() || (isVerified() && existing().email == request.auth.token.email));
+      allow list: if isAdmin() || (isVerified() && existing().email == request.auth.token.email);
+      allow create: if isValidId(photographerId) && isAdmin() && isValidPhotographer(incoming()) && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(photographerId) && isVerified() && isValidPhotographer(incoming()) && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isAdmin() || (
+          existing().isActive == true &&
+          existing().email == request.auth.token.email &&
+          incoming().linkedUid == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(photographerId) && isAdmin();
+    }
+
+    match /photographerInvites/{emailHash} {
+      allow get: if isValidHex64(emailHash) && (isAdmin() || (isVerified() && resource != null && existing().email == request.auth.token.email));
+      allow list: if false;
+      allow create: if isValidHex64(emailHash) && isAdmin() && isValidPhotographerInvite(incoming()) && exists(/databases/$(database)/documents/photographers/$(incoming().photographerId)) && incoming().updatedAt == request.time;
+      allow update: if isValidHex64(emailHash) && isAdmin() && isValidPhotographerInvite(incoming()) && incoming().photographerId == existing().photographerId && incoming().updatedAt == request.time;
+      allow delete: if isValidHex64(emailHash) && isAdmin();
+    }
+
+    match /photographerSessions/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isVerified() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isVerified() && isValidPhotographerSession(incoming()) && incoming().uid == uid && incoming().updatedAt == request.time && (
+        isAdmin() || (
+          request.auth.uid == uid &&
+          incoming().email == request.auth.token.email &&
+          incoming().isActive == true &&
+          exists(/databases/$(database)/documents/photographers/$(incoming().photographerId)) &&
+          get(/databases/$(database)/documents/photographers/$(incoming().photographerId)).data.email == request.auth.token.email &&
+          get(/databases/$(database)/documents/photographers/$(incoming().photographerId)).data.isActive == true
+        )
+      );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /clients/{clientId} {
+      allow get: if isValidId(clientId) && (isStudioStaff() || isClientEmail(existing().email));
+      allow list: if isStudioStaff() || (isVerified() && existing().email == request.auth.token.email);
+      allow create: if isValidId(clientId) && isStudioStaff() && isValidClient(incoming()) && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(clientId) && isStudioStaff() && isValidClient(incoming()) && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(clientId) && isStudioStaff();
+    }
+
+    match /eventStatuses/{statusId} {
+      allow get: if isValidId(statusId) && isVerified();
+      allow list: if isVerified();
+      allow create, update: if isValidId(statusId) && isAdmin() && isValidEventStatus(incoming());
+      allow delete: if isValidId(statusId) && isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && (isStudioStaff() || isClientEmail(existing().clientEmail));
+      allow list: if isStudioStaff() || (isVerified() && existing().clientEmail == request.auth.token.email);
+      allow create: if isValidId(eventId) && isStudioStaff() && isValidEvent(incoming()) && incoming().adminUid == request.auth.uid && exists(/databases/$(database)/documents/clients/$(incoming().clientId)) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId) && isStudioStaff() && isValidEvent(incoming()) && incoming().adminUid == existing().adminUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(eventId) && isStudioStaff();
+    }
+
+    match /galleries/{galleryId} {
+      allow get: if isValidId(galleryId) && (isStudioStaff() || (isClientEmail(existing().clientEmail) && existing().isPublished == true));
+      allow list: if isStudioStaff() || (isVerified() && existing().clientEmail == request.auth.token.email && existing().isPublished == true);
+      allow create: if isValidId(galleryId) && isStudioStaff() && isValidGallery(incoming()) && incoming().adminUid == request.auth.uid && exists(/databases/$(database)/documents/events/$(incoming().eventId)) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(galleryId) && isStudioStaff() && isValidGallery(incoming()) && incoming().eventId == existing().eventId && incoming().adminUid == existing().adminUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(galleryId) && isStudioStaff();
+    }
+
+    match /photos/{photoId} {
+      allow get: if isValidId(photoId) && (isStudioStaff() || isClientEmail(existing().clientEmail));
+      allow list: if isStudioStaff() || (isVerified() && existing().clientEmail == request.auth.token.email);
+      allow create: if isValidId(photoId) && isStudioStaff() && isValidPhoto(incoming()) && incoming().adminUid == request.auth.uid && exists(/databases/$(database)/documents/galleries/$(incoming().galleryId)) && exists(/databases/$(database)/documents/events/$(incoming().eventId)) && incoming().createdAt == request.time;
+      allow update: if isValidId(photoId) && isStudioStaff() && isValidPhoto(incoming()) && incoming().galleryId == existing().galleryId && incoming().eventId == existing().eventId && incoming().adminUid == existing().adminUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(photoId) && isStudioStaff();
+    }
+
+    match /photoBlobs/{photoId} {
+      allow get: if isValidId(photoId);
+      allow list: if false;
+      allow create: if isValidId(photoId) && isStudioStaff() && isValidPhotoBlob(incoming()) && incoming().photoId == photoId && incoming().adminUid == request.auth.uid && incoming().createdAt == request.time && (
+        (incoming().galleryId == 'public' && incoming().eventId == 'portfolio') ||
+        (exists(/databases/$(database)/documents/galleries/$(incoming().galleryId)) && exists(/databases/$(database)/documents/events/$(incoming().eventId)))
+      );
+      allow update: if false;
+      allow delete: if isValidId(photoId) && isStudioStaff();
+    }
+
+    match /selections/{selectionId} {
+      allow get: if isValidId(selectionId) && (isStudioStaff() || isClientEmail(existing().clientEmail));
+      allow list: if isStudioStaff() || (isVerified() && existing().clientEmail == request.auth.token.email);
+      allow create: if isValidId(selectionId) && isVerified() && isValidSelection(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isStudioStaff() || (
+          incoming().clientUid == request.auth.uid &&
+          incoming().clientEmail == request.auth.token.email &&
+          incoming().status in ['draft', 'submitted'] &&
+          exists(/databases/$(database)/documents/galleries/$(incoming().galleryId)) &&
+          exists(/databases/$(database)/documents/photos/$(incoming().photoId)) &&
+          get(/databases/$(database)/documents/galleries/$(incoming().galleryId)).data.clientEmail == request.auth.token.email &&
+          get(/databases/$(database)/documents/galleries/$(incoming().galleryId)).data.eventId == incoming().eventId &&
+          get(/databases/$(database)/documents/galleries/$(incoming().galleryId)).data.allowSelection == true
+        )
+      );
+      allow update: if isValidId(selectionId) && isVerified() && isValidSelection(incoming()) && incoming().eventId == existing().eventId && incoming().galleryId == existing().galleryId && incoming().photoId == existing().photoId && incoming().clientUid == existing().clientUid && incoming().clientEmail == existing().clientEmail && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isStudioStaff() || (
+          isClientEmail(existing().clientEmail) &&
+          existing().status != 'approved' &&
+          incoming().status in ['draft', 'submitted'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'clientNote', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(selectionId) && (isStudioStaff() || (isClientEmail(existing().clientEmail) && existing().status != 'approved'));
+    }
+
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId) && (isStudioStaff() || isClientEmail(existing().clientEmail));
+      allow list: if isStudioStaff() || (isVerified() && existing().clientEmail == request.auth.token.email);
+      allow create: if isValidId(commentId) && isVerified() && isValidComment(incoming()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time && exists(/databases/$(database)/documents/galleries/$(incoming().galleryId)) && (
+        isStudioStaff() || (
+          incoming().clientEmail == request.auth.token.email &&
+          incoming().isResolved == false &&
+          get(/databases/$(database)/documents/galleries/$(incoming().galleryId)).data.clientEmail == request.auth.token.email &&
+          get(/databases/$(database)/documents/galleries/$(incoming().galleryId)).data.eventId == incoming().eventId
+        )
+      );
+      allow update: if isValidId(commentId) && isVerified() && isValidComment(incoming()) && incoming().eventId == existing().eventId && incoming().galleryId == existing().galleryId && incoming().photoId == existing().photoId && incoming().authorUid == existing().authorUid && incoming().clientEmail == existing().clientEmail && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isStudioStaff() || (
+          existing().authorUid == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['body', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(commentId) && (isStudioStaff() || (isVerified() && existing().authorUid == request.auth.uid));
+    }
+
+    match /commentReplies/{replyId} {
+      allow get: if isValidId(replyId) && (isStudioStaff() || isClientEmail(existing().clientEmail));
+      allow list: if isStudioStaff() || (isVerified() && existing().clientEmail == request.auth.token.email);
+      allow create: if isValidId(replyId) && isVerified() && isValidCommentReply(incoming()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time && exists(/databases/$(database)/documents/comments/$(incoming().commentId)) && (
+        (isAdmin() && incoming().authorRole == 'admin') ||
+        (isActivePhotographer() && incoming().authorRole == 'photographer') ||
+        (incoming().authorRole == 'client' && incoming().clientEmail == request.auth.token.email && get(/databases/$(database)/documents/comments/$(incoming().commentId)).data.clientEmail == request.auth.token.email)
+      );
+      allow update: if isValidId(replyId) && isStudioStaff() && isValidCommentReply(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(replyId) && (isStudioStaff() || (isVerified() && existing().authorUid == request.auth.uid));
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isStudioStaff() || (isVerified() && existing().recipientEmail == request.auth.token.email));
+      allow list: if isStudioStaff() || (isVerified() && existing().recipientEmail == request.auth.token.email);
+      allow create: if isValidId(notificationId) && isVerified() && isValidNotification(incoming()) && incoming().createdAt == request.time && (
+        isStudioStaff() || (
+          incoming().recipientRole == 'admin' &&
+          incoming().recipientEmail == 'fabiaski13@gmail.com' &&
+          incoming().type in ['selection_submitted', 'new_comment', 'comment_reply'] &&
+          exists(/databases/$(database)/documents/events/$(incoming().eventId)) &&
+          get(/databases/$(database)/documents/events/$(incoming().eventId)).data.clientEmail == request.auth.token.email
+        )
+      );
+      allow update: if isValidId(notificationId) && isVerified() && isValidNotification(incoming()) && incoming().recipientRole == existing().recipientRole && incoming().recipientEmail == existing().recipientEmail && incoming().createdAt == existing().createdAt && (
+        isStudioStaff() || (
+          existing().recipientEmail == request.auth.token.email &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+        )
+      );
+      allow delete: if isValidId(notificationId) && isStudioStaff();
+    }
+
+    match /finalDeliveries/{deliveryId} {
+      allow get: if isValidId(deliveryId) && (isStudioStaff() || isClientEmail(existing().clientEmail));
+      allow list: if isStudioStaff() || (isVerified() && existing().clientEmail == request.auth.token.email);
+      allow create: if isValidId(deliveryId) && isStudioStaff() && isValidFinalDelivery(incoming()) && incoming().adminUid == request.auth.uid && exists(/databases/$(database)/documents/events/$(incoming().eventId)) && exists(/databases/$(database)/documents/galleries/$(incoming().galleryId)) && incoming().deliveredAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(deliveryId) && isVerified() && isValidFinalDelivery(incoming()) && incoming().eventId == existing().eventId && incoming().galleryId == existing().galleryId && incoming().clientEmail == existing().clientEmail && incoming().adminUid == existing().adminUid && incoming().deliveredAt == existing().deliveredAt && incoming().updatedAt == request.time && (
+        isStudioStaff() || (
+          isClientEmail(existing().clientEmail) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['downloadCount', 'updatedAt']) &&
+          incoming().downloadCount == existing().downloadCount + 1
+        )
+      );
+      allow delete: if isValidId(deliveryId) && isStudioStaff();
+    }
+
+    match /portfolioItems/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isValidId(itemId) && isStudioStaff() && isValidPortfolioItem(incoming()) && incoming().adminUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(itemId) && isStudioStaff() && isValidPortfolioItem(incoming()) && incoming().adminUid == existing().adminUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(itemId) && isStudioStaff();
+    }
+
+    match /guestPinIndex/{pinLookupId} {
+      allow get: if isValidHex64(pinLookupId) && (isStudioStaff() || (resource != null && existing().isPublished == true));
+      allow list: if false;
+      allow create: if isValidHex64(pinLookupId) && isStudioStaff() && isValidGuestPinIndex(incoming()) && exists(/databases/$(database)/documents/galleries/$(incoming().galleryId)) && incoming().updatedAt == request.time;
+      allow update: if isValidHex64(pinLookupId) && isStudioStaff() && isValidGuestPinIndex(incoming()) && incoming().galleryId == existing().galleryId && incoming().updatedAt == request.time;
+      allow delete: if isValidHex64(pinLookupId) && isStudioStaff();
+    }
+
+    match /guestGalleries/{accessToken} {
+      allow get: if isValidTokenId(accessToken) && (isStudioStaff() || (resource != null && existing().isPublished == true));
+      allow list: if false;
+      allow create: if isValidTokenId(accessToken) && isStudioStaff() && isValidGuestGallery(incoming()) && exists(/databases/$(database)/documents/galleries/$(incoming().galleryId)) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidTokenId(accessToken) && isStudioStaff() && isValidGuestGallery(incoming()) && incoming().galleryId == existing().galleryId && incoming().eventId == existing().eventId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidTokenId(accessToken) && isStudioStaff();
+
+      match /photos/{photoId} {
+        allow get: if isValidId(photoId) && isValidTokenId(accessToken) && (isStudioStaff() || isGuestGalleryPublished(accessToken));
+        allow list: if isStudioStaff() || isGuestGalleryPublished(accessToken);
+        allow create: if isValidId(photoId) && isValidTokenId(accessToken) && isStudioStaff() && isValidGuestPhoto(incoming()) && incoming().accessToken == accessToken && incoming().createdAt == request.time;
+        allow update: if isValidId(photoId) && isValidTokenId(accessToken) && isStudioStaff() && isValidGuestPhoto(incoming()) && incoming().accessToken == existing().accessToken && incoming().galleryId == existing().galleryId && incoming().eventId == existing().eventId && incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(photoId) && isValidTokenId(accessToken) && isStudioStaff();
+      }
+
+      match /selections/{photoId} {
+        allow get: if isValidId(photoId) && isValidTokenId(accessToken) && (isStudioStaff() || isGuestGalleryPublished(accessToken));
+        allow list: if isStudioStaff() || isGuestGalleryPublished(accessToken);
+        allow create: if isValidId(photoId) && isValidTokenId(accessToken) && isValidGuestSelection(incoming()) && incoming().accessToken == accessToken && incoming().photoId == photoId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          isStudioStaff() || (
+            isGuestGalleryPublished(accessToken) &&
+            guestGalleryDoc(accessToken).data.allowSelection == true &&
+            guestGalleryDoc(accessToken).data.galleryId == incoming().galleryId &&
+            guestGalleryDoc(accessToken).data.eventId == incoming().eventId &&
+            exists(/databases/$(database)/documents/guestGalleries/$(accessToken)/photos/$(photoId)) &&
+            incoming().status in ['draft', 'submitted']
+          )
+        );
+        allow update: if isValidId(photoId) && isValidTokenId(accessToken) && isValidGuestSelection(incoming()) && incoming().accessToken == existing().accessToken && incoming().galleryId == existing().galleryId && incoming().eventId == existing().eventId && incoming().photoId == existing().photoId && incoming().originalFilename == existing().originalFilename && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+          isStudioStaff() || (
+            isGuestGalleryPublished(accessToken) &&
+            guestGalleryDoc(accessToken).data.allowSelection == true &&
+            existing().status != 'approved' &&
+            incoming().status in ['draft', 'submitted'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'clientNote', 'guestName', 'status', 'updatedAt'])
+          )
+        );
+        allow delete: if isValidId(photoId) && isValidTokenId(accessToken) && (
+          isStudioStaff() || (
+            isGuestGalleryPublished(accessToken) &&
+            guestGalleryDoc(accessToken).data.allowSelection == true &&
+            existing().status != 'approved'
+          )
+        );
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(commentId) && isValidTokenId(accessToken) && (isStudioStaff() || isGuestGalleryPublished(accessToken));
+        allow list: if isStudioStaff() || isGuestGalleryPublished(accessToken);
+        allow create: if isValidId(commentId) && isValidTokenId(accessToken) && isValidGuestComment(incoming()) && incoming().accessToken == accessToken && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().authorRole == 'admin') ||
+          (isActivePhotographer() && incoming().authorRole == 'photographer') || (
+            isGuestGalleryPublished(accessToken) &&
+            guestGalleryDoc(accessToken).data.galleryId == incoming().galleryId &&
+            guestGalleryDoc(accessToken).data.eventId == incoming().eventId &&
+            incoming().authorRole == 'guest' &&
+            incoming().isResolved == false
+          )
+        );
+        allow update: if isValidId(commentId) && isValidTokenId(accessToken) && isStudioStaff() && isValidGuestComment(incoming()) && incoming().accessToken == existing().accessToken && incoming().galleryId == existing().galleryId && incoming().eventId == existing().eventId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+        allow delete: if isValidId(commentId) && isValidTokenId(accessToken) && isStudioStaff();
+      }
+    }
+  }
+}

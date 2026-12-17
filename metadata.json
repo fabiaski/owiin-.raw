@@ -1,0 +1,6 @@
+{
+  "name": "owiin.raw",
+  "description": "Portafolio fotográfico y plataforma privada de gestión de galerías, selecciones y entregas finales para owiin.raw.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
